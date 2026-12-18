@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { K, redis, allPlayers } from '../lib/core.js';
+import { K, PRICE_LIMIT, redis, allPlayers, comboText } from '../lib/core.js';
 
 // Admin-only read of the draws. GET /api/admin?key=...  (only the SHA-256 of the key is stored here)
 const KEY_HASH = '55023fcdc750007bffeb3085c65700a450c36b00ccd83317ca62bd258c2d33ba';
@@ -20,6 +20,11 @@ export default async function handler(req, res) {
       }
       return out.sort((x, y) => x.santa.localeCompare(y.santa));
     };
+    if (req.query?.combos) {
+      // preview only: the budget-tip DM each person's Santa would get (nothing is sent)
+      const tips = Object.values(players).filter(p => p?.items?.length).map(p => ({ giftee: p.name, prices: p.items.map(i => i.price), tip: comboText(p.name, p.items, PRICE_LIMIT) }));
+      return res.status(200).json({ ok: true, withTip: tips.filter(t => t.tip).length, of: tips.length, tips });
+    }
     const round = String(req.query?.round || '1');
     const pairs = await read(round === '2' ? K.assign : 'assign');
     const meta = parse(await redis('GET', round === '2' ? K.draw : 'draw'));
