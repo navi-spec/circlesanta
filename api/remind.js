@@ -9,7 +9,7 @@ export default async function handler(req, res) {
     const registered = new Set(Object.values(await allPlayers()).filter(Boolean).map(p => p.name));
     let map = JSON.parse((await redis('GET', 'slackmap')) || 'null');
     if (!map || req.query?.refresh) { map = matchTeam(await slackDirectory()); await redis('SET', 'slackmap', JSON.stringify(map), 'EX', '86400'); }
-    const done = {}; const flat = (await redis('HGETALL', 'remindDone')) || [];
+    const done = {}; const flat = (await redis('HGETALL', 'remindDone:r2')) || [];
     for (let i = 0; i < flat.length; i += 2) done[flat[i]] = flat[i + 1];
     const todo = TEAM.filter(n => !registered.has(n) && map[n]?.id && !done[n]);
     const notOnSlack = TEAM.filter(n => !map[n]?.id);
@@ -71,7 +71,7 @@ export default async function handler(req, res) {
     const started = Date.now(); let n = 0;
     for (const name of todo) {
       if (Date.now() - started > 40000) break;
-      if (await redis('HGET', 'remindDone', name)) continue;
+      if (await redis('HGET', 'remindDone:r2', name)) continue;
       const first = name.split(' ')[0];
       const ids = [];
       for (const r of REMINDERS) {
@@ -81,8 +81,8 @@ export default async function handler(req, res) {
         if (j.ok) ids.push({ channel: j.channel, id: j.scheduled_message_id, key: r.key });
         await sleep(350);
       }
-      await redis('HSET', 'remind', name, JSON.stringify(ids));
-      await redis('HSET', 'remindDone', name, 'scheduled');
+      await redis('HSET', 'remind:r2', name, JSON.stringify(ids));
+      await redis('HSET', 'remindDone:r2', name, 'scheduled');
       n++;
     }
     await redis('DEL', 'setuplock');
