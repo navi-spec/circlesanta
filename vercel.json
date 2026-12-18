@@ -1,20 +1,9 @@
 {
   "functions": {
-    "api/*.js": {
-      "maxDuration": 60
-    }
+    "api/*.js": { "maxDuration": 60 }
   },
   "crons": [
-    {
-      "path": "/api/cron",
-      "schedule": "0 19 18 12 *"
-    },
-    {
-      "path": "/api/cron",
-      "schedule": "0 20 18 12 *"
-    }
-  ],
-  "git": {
-    "deploymentEnabled": false
-  }
+    { "path": "/api/cron", "schedule": "0 19 18 12 *" },
+    { "path": "/api/cron", "schedule": "0 20 18 12 *" }
+  ]
 }
