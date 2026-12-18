@@ -34,6 +34,33 @@ export default async function handler(req, res) {
       const left = await listScheduled();
       return res.status(200).json({ ok: true, cleared, duplicatesDeleted: dupes, stillScheduled: left.length, people: new Set(left.map(m => m.channel_id)).size });
     }
+    if (body.action === 'retext') {
+      // swap the not-yet-sent reminder with this key for its current text (people who still haven't filled)
+      const R = REMINDERS.find(x => x.key === body.key);
+      if (!R) return res.status(400).json({ ok: false, error: 'Unknown reminder key' });
+      if (R.at < Date.now() + 3 * 60000) return res.status(400).json({ ok: false, error: 'Too close to send time' });
+      const flatR = (await redis('HGETALL', 'remind:r2')) || [];
+      const started = Date.now(); let swapped = 0; const failed = [], skipped = [];
+      const doneSet = new Set((await redis('HKEYS', 'retext:' + R.key)) || []);
+      for (let i = 0; i < flatR.length; i += 2) {
+        const name = flatR[i]; if (doneSet.has(name)) continue;
+        if (Date.now() - started > 40000) break;
+        if (registered.has(name)) { skipped.push(name); continue; }
+        const ids = JSON.parse(flatR[i + 1] || '[]');
+        const old = ids.find(x => x.key === R.key);
+        if (!old) { skipped.push(name); continue; }
+        const del = await slack('chat.deleteScheduledMessage', { channel: old.channel, scheduled_message_id: old.id });
+        if (!del.ok && del.error !== 'invalid_scheduled_message_id') { failed.push(name + ': ' + del.error); continue; }
+        let j = await slack('chat.scheduleMessage', { channel: old.channel, post_at: Math.floor(R.at / 1000), text: R.text(name.split(' ')[0]) });
+        if (!j.ok && j.error === 'ratelimited') { await sleep(3000); j = await slack('chat.scheduleMessage', { channel: old.channel, post_at: Math.floor(R.at / 1000), text: R.text(name.split(' ')[0]) }); }
+        if (!j.ok) { failed.push(name + ': ' + j.error); continue; }
+        old.id = j.scheduled_message_id;
+        await redis('HSET', 'remind:r2', name, JSON.stringify(ids));
+        await redis('HSET', 'retext:' + R.key, name, '1');
+        swapped++; await sleep(350);
+      }
+      return res.status(200).json({ ok: true, key: R.key, swapped, failed, skipped: skipped.length });
+    }
     if (body.action === 'reopen-channel') {
       if (!(await redis('SET', 'reopen:channel', '1', 'NX'))) return res.status(409).json({ ok: false, error: 'Already posted' });
       const j = await slack('chat.postMessage', { channel: TEAM_CHANNEL, text: reopenChannelText(), unfurl_links: false, unfurl_media: false });
